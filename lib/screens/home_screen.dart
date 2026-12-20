@@ -1,7 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../models/hydro_data.dart';
 import '../services/mqtt_service.dart';
+import '../widgets/notifications_sheet.dart';
+import '../widgets/panduan_sheet.dart';
 import '../widgets/sensor_chart_card.dart';
+import '../widgets/sensor_status_sheet.dart';
 
 class HomeScreen extends StatelessWidget {
   final MqttService mqtt;
@@ -10,6 +14,12 @@ class HomeScreen extends StatelessWidget {
 
   String _formatKoma(double val, int decimals) {
     return val.toStringAsFixed(decimals).replaceAll('.', ',');
+  }
+
+  String _formatJamMenit(DateTime dt) {
+    final jam = dt.hour.toString().padLeft(2, '0');
+    final menit = dt.minute.toString().padLeft(2, '0');
+    return '$jam:$menit';
   }
 
   String _formatRibuan(double val) {
@@ -26,11 +36,10 @@ class HomeScreen extends StatelessWidget {
     final sp = mqtt.setpoint;
     final isAuto = d.mode == 'AUTO';
 
-    final tdsNormal = d.tds >= sp.tdsMin && d.tds <= sp.tdsMax;
-    final phNormal = d.ph >= sp.phMin && d.ph <= sp.phMax;
-    final suhuNormal = d.suhu >= 18 && d.suhu <= 30;
-    final semuaNormal =
-        tdsNormal && phNormal && suhuNormal && d.tinggiAir >= sp.airMinCm;
+    final tdsStatus = HydroEvaluator.tds(d.tds, sp.modeCuaca);
+    final phStatus = HydroEvaluator.ph(d.ph);
+    final suhuStatus = HydroEvaluator.suhu(d.suhu);
+    final semuaNormal = mqtt.semuaNormal;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 24),
@@ -74,47 +83,56 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Heydro Monitor',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'My Hidroponikse',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Row(
-                            children: [
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: mqtt.isConnected
-                                      ? const Color(0xFF5CF293)
-                                      : Colors.amberAccent,
-                                  shape: BoxShape.circle,
+                            const SizedBox(height: 2),
+                            Row(
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    color: mqtt.isConnected
+                                        ? const Color(0xFF5CF293)
+                                        : Colors.amberAccent,
+                                    shape: BoxShape.circle,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                mqtt.isConnected
-                                    ? (semuaNormal
-                                          ? 'Terhubung · semua normal'
-                                          : 'Terhubung · perlu penyesuaian')
-                                    : 'Menghubungkan ke broker MQTT...',
-                                style: const TextStyle(
-                                  color: Color(0xFFE6F4EC),
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    mqtt.isConnected
+                                        ? (semuaNormal
+                                              ? 'Terhubung · semua normal'
+                                              : 'Terhubung · perlu penyesuaian')
+                                        : 'Menghubungkan ke broker MQTT...',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFFE6F4EC),
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ],
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
+                      const SizedBox(width: 8),
+                      _buildInfoButton(context),
+                      const SizedBox(width: 8),
+                      _buildNotificationButton(context),
                     ],
                   ),
                   const SizedBox(height: 18),
@@ -122,6 +140,9 @@ class HomeScreen extends StatelessWidget {
                   // 1. Kartu Grafik TDS
                   SensorChartCard(
                     label: 'TDS',
+                    subtitle: mqtt.lastCheckedTds != null
+                        ? 'Terakhir dicek ${_formatJamMenit(mqtt.lastCheckedTds!)}'
+                        : 'Cek manual agar probe awet',
                     values: mqtt.tdsHistory,
                     minY: 0,
                     maxY: 2000,
@@ -129,12 +150,30 @@ class HomeScreen extends StatelessWidget {
                     lineColor: const Color(0xFF11773C),
                     formatValue: (v) => v.round().toString(),
                     formatAxis: (v) => v == 0 ? '0' : _formatRibuan(v),
+                    actionLabel: 'Cek TDS',
+                    isLoading: mqtt.isCheckingTds,
+                    onActionTap: () {
+                      mqtt.cekSensor('tds');
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            mqtt.isConnected
+                                ? 'Meminta pembacaan sensor TDS...'
+                                : 'Belum terhubung ke MQTT, menampilkan data terakhir.',
+                          ),
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 14),
 
                   // 2. Kartu Grafik pH
                   SensorChartCard(
                     label: 'pH',
+                    subtitle: mqtt.lastCheckedPh != null
+                        ? 'Terakhir dicek ${_formatJamMenit(mqtt.lastCheckedPh!)}'
+                        : 'Cek manual agar probe awet',
                     values: mqtt.phHistory,
                     minY: 0,
                     maxY: 14,
@@ -142,6 +181,21 @@ class HomeScreen extends StatelessWidget {
                     lineColor: const Color(0xFF1A6D8A),
                     formatValue: (v) => _formatKoma(v, 1),
                     formatAxis: (v) => v.round().toString(),
+                    actionLabel: 'Cek pH',
+                    isLoading: mqtt.isCheckingPh,
+                    onActionTap: () {
+                      mqtt.cekSensor('ph');
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            mqtt.isConnected
+                                ? 'Meminta pembacaan sensor pH...'
+                                : 'Belum terhubung ke MQTT, menampilkan data terakhir.',
+                          ),
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 14),
 
@@ -150,11 +204,11 @@ class HomeScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: _buildMetricCard(
-                          title: 'TDS',
+                          title: 'TDS (${sp.modeCuaca == 'PANAS' ? 'Kemarau' : 'Hujan'})',
                           value: d.tds.round().toString(),
                           unit: 'ppm',
-                          statusText: tdsNormal ? 'Normal' : 'Di luar target',
-                          isNormal: tdsNormal,
+                          statusText: tdsStatus.label,
+                          statusColor: _statusColor(tdsStatus.level),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -163,8 +217,8 @@ class HomeScreen extends StatelessWidget {
                           title: 'pH',
                           value: _formatKoma(d.ph, 1),
                           unit: '',
-                          statusText: phNormal ? 'Normal' : 'Di luar target',
-                          isNormal: phNormal,
+                          statusText: phStatus.label,
+                          statusColor: _statusColor(phStatus.level),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -173,8 +227,8 @@ class HomeScreen extends StatelessWidget {
                           title: 'Suhu air',
                           value: _formatKoma(d.suhu, 1),
                           unit: '°C',
-                          statusText: suhuNormal ? 'Normal' : 'Hangat',
-                          isNormal: suhuNormal,
+                          statusText: suhuStatus.label,
+                          statusColor: _statusColor(suhuStatus.level),
                         ),
                       ),
                     ],
@@ -197,11 +251,15 @@ class HomeScreen extends StatelessWidget {
                           value: _formatRibuan(d.cahaya),
                           unit: 'lux',
                           statusText: d.cahaya >= 1000 ? 'Terang' : 'Redup',
-                          isNormal: true,
+                          statusColor: const Color(0xFF158A44),
                         ),
                       ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+
+                  // 4b. Kartu Tombol Cek Semua Sensor (status hidup/mati)
+                  _buildCheckAllSensorsCard(context),
                   const SizedBox(height: 12),
 
                   // 5. Kartu Saklar Mode Otomatis / Manual
@@ -346,12 +404,228 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
+  Color _statusColor(StatusLevel level) => switch (level) {
+    StatusLevel.ideal => const Color(0xFF158A44),
+    StatusLevel.waspada => const Color(0xFFD97706),
+    StatusLevel.kritis => const Color(0xFFDC2626),
+    StatusLevel.info => const Color(0xFF1A6D8A),
+  };
+
+  Widget _buildInfoButton(BuildContext context) {
+    return Material(
+      color: const Color(0x26FFFFFF),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () {
+          showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => const PanduanSheet(),
+          );
+        },
+        child: const SizedBox(
+          width: 46,
+          height: 46,
+          child: Icon(
+            Icons.info_outline_rounded,
+            color: Colors.white,
+            size: 25,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotificationButton(BuildContext context) {
+    final unread = mqtt.unreadCount;
+    return Material(
+      color: const Color(0x26FFFFFF),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () {
+          showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => NotificationsSheet(mqtt: mqtt),
+          ).whenComplete(mqtt.markAllNotificationsRead);
+        },
+        child: SizedBox(
+          width: 46,
+          height: 46,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              const Icon(
+                Icons.notifications_outlined,
+                color: Colors.white,
+                size: 25,
+              ),
+              if (unread > 0)
+                Positioned(
+                  right: 7,
+                  top: 7,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    constraints: const BoxConstraints(minWidth: 18),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF11773C),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Text(
+                      unread > 9 ? '9+' : unread.toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCheckAllSensorsCard(BuildContext context) {
+    final hidup = mqtt.sensorHidupCount;
+    final mati = mqtt.sensorMatiCount;
+    final checking = mqtt.isCheckingAllSensors;
+    final sudahDicek = mqtt.lastCheckedAll != null || hidup > 0 || mati > 0;
+
+    final String subtitleText;
+    if (checking) {
+      subtitleText = 'Memeriksa 5 sensor...';
+    } else if (!sudahDicek) {
+      subtitleText = 'Ketuk untuk cek sensor hidup / mati';
+    } else if (mati == 0) {
+      subtitleText = '$hidup hidup · semua merespons';
+    } else {
+      subtitleText = '$hidup hidup · $mati mati';
+    }
+
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(20),
+      elevation: 0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () {
+          mqtt.cekSemuaSensor();
+          showModalBottomSheet<void>(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (_) => SensorStatusSheet(mqtt: mqtt),
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0D000000),
+                blurRadius: 10,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE5F2EA),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: checking
+                    ? const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: Color(0xFF11773C),
+                        ),
+                      )
+                    : const Icon(
+                        Icons.sensors_rounded,
+                        color: Color(0xFF11773C),
+                        size: 22,
+                      ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Cek Semua Sensor',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF1B2620),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitleText,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: mati > 0 && !checking
+                            ? const Color(0xFFDC2626)
+                            : const Color(0xFF607268),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF11773C),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'Cek',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildMetricCard({
     required String title,
     required String value,
     required String unit,
     required String statusText,
-    required bool isNormal,
+    required Color statusColor,
   }) {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -412,9 +686,7 @@ class HomeScreen extends StatelessWidget {
                 width: 8,
                 height: 8,
                 decoration: BoxDecoration(
-                  color: isNormal
-                      ? const Color(0xFF158A44)
-                      : const Color(0xFFD97706),
+                  color: statusColor,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -427,9 +699,7 @@ class HomeScreen extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: isNormal
-                        ? const Color(0xFF158A44)
-                        : const Color(0xFFD97706),
+                    color: statusColor,
                   ),
                 ),
               ),

@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/hydro_data.dart';
 import '../services/mqtt_service.dart';
+import '../widgets/panduan_sheet.dart';
 
 class KontrolScreen extends StatefulWidget {
   final MqttService mqtt;
@@ -31,8 +32,43 @@ class _KontrolScreenState extends State<KontrolScreen> {
     );
   }
 
+  Future<void> _pilihJam() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: draft.waktuMenit ~/ 60,
+        minute: draft.waktuMenit % 60,
+      ),
+    );
+    if (picked != null) {
+      setState(() {
+        draft.waktuMenit = picked.hour * 60 + picked.minute;
+      });
+    }
+  }
+
+  Future<void> _pilihTanggal() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final initial = draft.tanggalManual.isBefore(today)
+        ? today
+        : draft.tanggalManual;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)),
+    );
+    if (picked != null) {
+      setState(() {
+        draft.tanggalManual = DateTime(picked.year, picked.month, picked.day);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isJadwalAuto = draft.jadwalMode == 'AUTO';
     return SingleChildScrollView(
       padding: const EdgeInsets.only(bottom: 24),
       child: Stack(
@@ -57,22 +93,58 @@ class _KontrolScreenState extends State<KontrolScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const SizedBox(height: 16),
-                  const Text(
-                    'Kontrol',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Atur target tanaman selada',
-                    style: TextStyle(
-                      color: Color(0xFFE6F4EC),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Kontrol',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            SizedBox(height: 4),
+                            Text(
+                              'Atur target tanaman selada',
+                              style: TextStyle(
+                                color: Color(0xFFE6F4EC),
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Material(
+                        color: const Color(0x26FFFFFF),
+                        borderRadius: BorderRadius.circular(14),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              backgroundColor: Colors.transparent,
+                              builder: (_) => const PanduanSheet(),
+                            );
+                          },
+                          child: const SizedBox(
+                            width: 46,
+                            height: 46,
+                            child: Icon(
+                              Icons.info_outline_rounded,
+                              color: Colors.white,
+                              size: 25,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 24),
 
@@ -95,6 +167,50 @@ class _KontrolScreenState extends State<KontrolScreen> {
                     ),
                     child: Column(
                       children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Mode cuaca',
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF1B2620),
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE5F2EA),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _buildModeChip(
+                                      label: 'Kemarau',
+                                      selected: draft.modeCuaca == 'PANAS',
+                                      onTap: () => setState(() {
+                                        draft.terapkanModeCuaca('PANAS');
+                                      }),
+                                    ),
+                                    _buildModeChip(
+                                      label: 'Hujan',
+                                      selected: draft.modeCuaca == 'DINGIN',
+                                      onTap: () => setState(() {
+                                        draft.terapkanModeCuaca('DINGIN');
+                                      }),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(height: 1, color: Color(0xFFEAEFEA)),
                         _buildStepperRow(
                           label: 'pH minimum',
                           valueText: _formatKoma(draft.phMin),
@@ -148,7 +264,7 @@ class _KontrolScreenState extends State<KontrolScreen> {
                         const Divider(height: 1, color: Color(0xFFEAEFEA)),
                         _buildStepperRow(
                           label: 'TDS maksimum',
-                          valueText: '${_formatRibuan(draft.tdsMax)}\nppm',
+                          valueText: '${_formatRibuan(draft.tdsMax)} ppm',
                           onMinus: () => setState(() {
                             draft.tdsMax = (draft.tdsMax - 50).clamp(
                               draft.tdsMin + 50,
@@ -174,9 +290,93 @@ class _KontrolScreenState extends State<KontrolScreen> {
                           }),
                         ),
                         const Divider(height: 1, color: Color(0xFFEAEFEA)),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Waktu pemberian',
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF1B2620),
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFE5F2EA),
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _buildModeChip(
+                                      label: 'Otomatis',
+                                      selected: isJadwalAuto,
+                                      onTap: () => setState(() {
+                                        draft.jadwalMode = 'AUTO';
+                                      }),
+                                    ),
+                                    _buildModeChip(
+                                      label: 'Manual',
+                                      selected: !isJadwalAuto,
+                                      onTap: () => setState(() {
+                                        draft.jadwalMode = 'MANUAL';
+                                      }),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Divider(height: 1, color: Color(0xFFEAEFEA)),
+                        if (isJadwalAuto)
+                          _buildStepperRow(
+                            label: 'Jangka waktu',
+                            valueText: draft.intervalFormatted,
+                            onMinus: () => setState(() {
+                              draft.intervalHari = (draft.intervalHari - 1)
+                                  .clamp(1, 30);
+                            }),
+                            onPlus: () => setState(() {
+                              draft.intervalHari = (draft.intervalHari + 1)
+                                  .clamp(1, 30);
+                            }),
+                          )
+                        else
+                          _buildStepperRow(
+                            label: 'Tanggal',
+                            valueText: draft.tanggalFormatted,
+                            onValueTap: _pilihTanggal,
+                            onMinus: () => setState(() {
+                              final now = DateTime.now();
+                              final today = DateTime(
+                                now.year,
+                                now.month,
+                                now.day,
+                              );
+                              final prev = draft.tanggalManual.subtract(
+                                const Duration(days: 1),
+                              );
+                              draft.tanggalManual = prev.isBefore(today)
+                                  ? today
+                                  : prev;
+                            }),
+                            onPlus: () => setState(() {
+                              draft.tanggalManual = draft.tanggalManual.add(
+                                const Duration(days: 1),
+                              );
+                            }),
+                          ),
+                        const Divider(height: 1, color: Color(0xFFEAEFEA)),
                         _buildStepperRow(
-                          label: 'Waktu pemberian',
+                          label: 'Jam pemberian',
                           valueText: draft.waktuFormatted,
+                          onValueTap: _pilihJam,
                           onMinus: () => setState(() {
                             draft.waktuMenit =
                                 (draft.waktuMenit - 30 + 1440) % 1440;
@@ -282,7 +482,7 @@ class _KontrolScreenState extends State<KontrolScreen> {
                         SizedBox(width: 12),
                         Expanded(
                           child: Text(
-                            'Di mode Otomatis, pompa Air menambah air saat tinggi air di bawah Air minimum. Pompa pH Up, pH Down, dan Nutrisi menyala sendiri saat nilai sensor di luar rentang, dan juga setiap hari pada Waktu pemberian.',
+                            'Pada jadwal Otomatis, pompa pH Up, pH Down, dan Nutrisi aktif sesuai jangka waktu (contoh: 3 hari sekali) pada jam yang dipilih. Pada jadwal Manual, pemberian dilakukan tepat pada tanggal dan jam yang ditentukan. Ketuk nilai tanggal atau jam untuk memilih langsung.',
                             style: TextStyle(
                               fontSize: 13.5,
                               height: 1.45,
@@ -302,12 +502,61 @@ class _KontrolScreenState extends State<KontrolScreen> {
     );
   }
 
+  Widget _buildModeChip({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF11773C) : Colors.transparent,
+          borderRadius: BorderRadius.circular(11),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: selected ? Colors.white : const Color(0xFF11773C),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildStepperRow({
     required String label,
     required String valueText,
     required VoidCallback onMinus,
     required VoidCallback onPlus,
+    VoidCallback? onValueTap,
   }) {
+    final valueWidget = SizedBox(
+      width: 108,
+      child: Text(
+        valueText,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 14.5,
+          fontWeight: FontWeight.w800,
+          height: 1.2,
+          color: onValueTap != null
+              ? const Color(0xFF11773C)
+              : const Color(0xFF1B2620),
+          decoration: onValueTap != null
+              ? TextDecoration.underline
+              : TextDecoration.none,
+          decorationColor: const Color(0xFF11773C).withAlpha(110),
+        ),
+      ),
+    );
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
@@ -341,19 +590,16 @@ class _KontrolScreenState extends State<KontrolScreen> {
             ),
           ),
           // Nilai Tengah
-          SizedBox(
-            width: 88,
-            child: Text(
-              valueText,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w800,
-                height: 1.2,
-                color: Color(0xFF1B2620),
-              ),
-            ),
-          ),
+          onValueTap != null
+              ? InkWell(
+                  onTap: onValueTap,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: valueWidget,
+                  ),
+                )
+              : valueWidget,
           // Tombol Plus
           InkWell(
             onTap: onPlus,

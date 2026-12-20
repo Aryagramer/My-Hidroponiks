@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'screens/home_screen.dart';
@@ -34,9 +34,15 @@ class _HeydroMonitorAppState extends State<HeydroMonitorApp> {
   }
 
   @override
+  void dispose() {
+    _mqttService.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Heydro Monitor',
+      title: 'My Hidroponikse',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         scaffoldBackgroundColor: const Color(0xFFF3F7F4),

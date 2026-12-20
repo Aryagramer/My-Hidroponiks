@@ -1,6 +1,6 @@
 {
-    "name": "heydro_monitor",
-    "short_name": "heydro_monitor",
+    "name": "My Hidroponikse",
+    "short_name": "My Hidroponikse",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

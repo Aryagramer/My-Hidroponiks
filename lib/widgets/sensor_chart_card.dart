@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SensorChartCard extends StatelessWidget {
   final String label;
@@ -9,6 +9,10 @@ class SensorChartCard extends StatelessWidget {
   final Color lineColor;
   final String Function(double) formatValue;
   final String Function(double) formatAxis;
+  final String? actionLabel;
+  final VoidCallback? onActionTap;
+  final bool isLoading;
+  final String? subtitle;
 
   const SensorChartCard({
     super.key,
@@ -20,6 +24,10 @@ class SensorChartCard extends StatelessWidget {
     required this.lineColor,
     required this.formatValue,
     required this.formatAxis,
+    this.actionLabel,
+    this.onActionTap,
+    this.isLoading = false,
+    this.subtitle,
   });
 
   @override
@@ -55,7 +63,7 @@ class SensorChartCard extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Row(
             children: [
               Container(
@@ -67,14 +75,76 @@ class SensorChartCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF1B2620),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF1B2620),
+                      ),
+                    ),
+                    if (subtitle != null)
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF607268),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                  ],
                 ),
               ),
+              if (actionLabel != null && onActionTap != null)
+                Material(
+                  color: lineColor.withAlpha(22),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: isLoading ? null : onActionTap,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isLoading)
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: lineColor,
+                              ),
+                            )
+                          else
+                            Icon(
+                              Icons.refresh_rounded,
+                              size: 16,
+                              color: lineColor,
+                            ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isLoading ? 'Mengecek...' : actionLabel!,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: lineColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ],
@@ -104,8 +174,8 @@ class _LineChartPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const double leftPad = 44;
-    const double rightPad = 14;
+    const double leftPad = 52;
+    const double rightPad = 16;
     const double topPad = 18;
     const double bottomPad = 10;
 
@@ -205,10 +275,13 @@ class _LineChartPainter extends CustomPainter {
         textDirection: TextDirection.ltr,
       )..layout();
 
-      labelPainter.paint(
-        canvas,
-        Offset(p.dx - labelPainter.width / 2, p.dy - 21),
-      );
+      final rawLabelX = p.dx - labelPainter.width / 2;
+      final labelX = i == 0
+          ? leftPad - 2
+          : (i == points.length - 1
+                ? (size.width - rightPad - labelPainter.width)
+                : rawLabelX);
+      labelPainter.paint(canvas, Offset(labelX, p.dy - 21));
 
       if (isLast) {
         canvas.drawCircle(p, 5.5, Paint()..color = lineColor);
